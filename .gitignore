@@ -1,0 +1,12 @@
+outputs/
+raw/
+exports/
+*.json
+!references/import_state.example.json
+!examples/sample_wechat.json
+references/import_state.json
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/

@@ -1,0 +1,13 @@
+{
+  "last_imported_through_date": "YYYY-MM-DD",
+  "last_imported_at": null,
+  "cutoff_policy": "exclusive_date; next run imports records dated after last_imported_through_date",
+  "last_outputs": {
+    "unified_notes": "outputs/unified_notes/unified_notes.jsonl",
+    "analysis_dir": "outputs/note_analysis",
+    "obsidian_pack": "outputs/obsidian_import_pack"
+  },
+  "source_labels": {
+    "微信笔记": "example_export.json"
+  }
+}

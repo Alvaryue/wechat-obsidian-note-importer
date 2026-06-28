@@ -1,0 +1,20 @@
+[
+  {
+    "time": "2026-06-29 10:00:00",
+    "sender": "me",
+    "content": "今天测试一下 Obsidian 笔记导入和词频分析。",
+    "type": "text"
+  },
+  {
+    "time": "2026-06-30 11:00:00",
+    "sender": "me",
+    "content": "继续记录 AI agent、知识库、主题聚类这些关键词。",
+    "type": "text"
+  },
+  {
+    "time": "2026-07-01 09:30:00",
+    "sender": "me",
+    "content": "把手机里的零散想法整理成 Markdown，再放进 Obsidian 做复盘。",
+    "type": "text"
+  }
+]
