@@ -1,5 +1,4 @@
-display_name: "微信 Obsidian 笔记导入"
-interfaces:
-  - name: default
-    description: "把已导出的微信笔记增量整理成 Obsidian 导入包和词频分析结果。"
-    default_prompt: "请用这个 skill 处理我本地已导出的微信笔记，生成统一数据、词频分析和 Obsidian 导入包。"
+interface:
+  display_name: "笔记导入器"
+  short_description: "把已有的本地 JSON 笔记按月整理成 Markdown 和中文词频报告"
+  default_prompt: "请用 $wechat-obsidian-note-importer 把我指定的本地 JSON 笔记按月整理，生成新导入包，保留原文件。"

@@ -1,7 +1,9 @@
 {
-  "last_imported_through_date": "YYYY-MM-DD",
+  "schema_version": 2,
+  "record_keys": [],
+  "last_imported_through_date": "",
   "last_imported_at": null,
-  "cutoff_policy": "exclusive_date; next run imports records dated after last_imported_through_date",
+  "cutoff_policy": "v2_record_keys",
   "last_outputs": {
     "unified_notes": "outputs/unified_notes/unified_notes.jsonl",
     "analysis_dir": "outputs/note_analysis",

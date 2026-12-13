@@ -23,8 +23,8 @@ FIELDS = [
 
 
 def stable_id(parts):
-    raw = "\u241f".join(str(part or "") for part in parts)
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    raw = json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def normalize_text(value):
@@ -91,6 +91,7 @@ def load_json_records(path):
 
 def convert_wetrace_json(source_name, path):
     rows = []
+    occurrences = Counter()
     for index, item in enumerate(load_json_records(path), 1):
         if not isinstance(item, dict):
             continue
@@ -98,15 +99,23 @@ def convert_wetrace_json(source_name, path):
         if not content:
             continue
         time_text = pick_time(item)
-        origin_id = item.get("id") or item.get("msgid") or item.get("MsgSvrID") or index
+        origin_id = next((str(item[k]) for k in ("id", "msgid", "MsgSvrID")
+                          if item.get(k) not in (None, "", 0, "0")), "")
+        author = pick_author(item)
+        kind = str(item.get("type") or item.get("msg_type") or "text")
+        # The order of unrelated messages can change between cumulative exports.
+        signature = stable_id(["wechat-v2", source_name, origin_id, time_text, author, kind, content])
+        occurrences[signature] += 1
+        key = signature if origin_id else stable_id([signature, occurrences[signature]])
         rows.append({
-            "id": stable_id(["wechat", source_name, time_text, origin_id, content]),
+            "id": key,
+            "id_version": 2,
             "source": "wechat",
             "source_name": source_name,
             "time": time_text,
-            "author": pick_author(item),
+            "author": author,
             "content": content,
-            "content_type": str(item.get("type") or item.get("msg_type") or "text"),
+            "content_type": kind,
             "origin_id": str(origin_id),
             "origin_index": index,
         })

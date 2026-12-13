@@ -8,5 +8,6 @@ references/import_state.json
 __pycache__/
 *.pyc
 .env
+.import-*.tmp
 .venv/
 venv/

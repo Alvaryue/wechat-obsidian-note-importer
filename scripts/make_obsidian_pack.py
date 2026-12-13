@@ -4,6 +4,7 @@ import csv
 import json
 import re
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -26,8 +27,36 @@ def read_state(path):
 
 
 def write_state(path, state):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".import-", suffix=".tmp",
+                                     delete=False, mode="w", encoding="utf-8") as handle:
+        temp = Path(handle.name)
+        json.dump(state, handle, ensure_ascii=False, indent=2)
+    temp.replace(target)
+
+
+def select_records(rows, state, full=False, since=None):
+    """Keep previously unseen messages, regardless of timestamp or export order."""
+    if state and (state.get("schema_version") != 2 or "record_keys" not in state):
+        raise ValueError("旧状态缺少逐条记录。请用完整导出生成新包和新状态，保留旧文件。")
+    keys = state.get("record_keys", [])
+    if not isinstance(keys, list) or not all(isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key) for key in keys):
+        raise ValueError("记录清单格式错误。请从备份恢复状态文件。")
+    previous = set(keys)
+    batch = set()
+    selected = []
+    for row in rows:
+        key = row.get("id")
+        if row.get("id_version") != 2 or not re.fullmatch("[a-f0-9]{64}", str(key)):
+            raise ValueError("请使用同版本的 wetrace_to_unified.py 重新生成输入。")
+        if since and parse_record_date(row.get("time")) <= since:
+            continue
+        if key in batch or (not full and key in previous):
+            continue
+        batch.add(key)
+        selected.append(row)
+    return selected, sorted(previous | batch)
 
 
 def read_jsonl(path):
@@ -264,7 +293,8 @@ def write_index(out_dir, records, bucket_count, cutoff):
 
 ## 本次导入
 
-- 截止日期规则：只导入 `{cutoff}` 之后的记录
+- 笔记逐条去重。手动指定的起始日期（不含当天）为 `{cutoff}`。
+- 词频统计对应输入的分析文件，可能包含本批次之前的记录。
 - 本次记录数：{len(records)}
 - 来源：{'、'.join(sources) if sources else '暂无'}
 - 时间范围：{min(dates) if dates else '暂无'} ~ {max(dates) if dates else '暂无'}
@@ -283,11 +313,11 @@ def write_index(out_dir, records, bucket_count, cutoff):
 
 ## 建议流程
 
-手机端继续用微信快速记录；Obsidian 用来整理、检索、复盘和看词云。
+先在独立文件夹核对月份和记录数量，再用 Obsidian 打开。请保留原始笔记，避免覆盖旧库中的同名文件。
 """
     (entry_dir / "笔记库总览.md").write_text(text, encoding="utf-8")
     (out_dir / "使用说明.md").write_text(
-        "# Obsidian 导入说明\n\n打开 Obsidian，选择“打开本地仓库”，然后选择本文件夹；或把本文件夹内容复制进已有仓库。\n",
+        "# Obsidian 导入说明\n\n请单独打开本文件夹。将增量包放到已有库时使用全新的子目录，避免覆盖同月文件。分析结果对应传入的分析目录。\n",
         encoding="utf-8",
     )
 
@@ -298,19 +328,29 @@ def main():
     parser.add_argument("--analysis-dir", required=True, help="Path to Chinese analysis result directory")
     parser.add_argument("--out-dir", required=True, help="Output Obsidian pack directory")
     parser.add_argument("--state", help="Path to import_state.json")
-    parser.add_argument("--since-date", help="Exclusive cutoff date YYYY-MM-DD. Overrides state.")
-    parser.add_argument("--full", action="store_true", help="Ignore cutoff and include all records.")
+    parser.add_argument("--since-date", help="Optional exclusive date filter YYYY-MM-DD, in addition to the ledger.")
+    parser.add_argument("--full", action="store_true", help="Include all unique records, even if previously exported.")
     parser.add_argument("--update-state", action="store_true", help="Update state after successful generation.")
     args = parser.parse_args()
 
+    if args.update_state and not args.state:
+        parser.error("--update-state 需要 --state")
+    if args.since_date:
+        if args.full:
+            parser.error("--since-date 与 --full 不能同时使用")
+        try:
+            if datetime.strptime(args.since_date, "%Y-%m-%d").date().isoformat() != args.since_date:
+                parser.error("请使用 YYYY-MM-DD")
+        except ValueError:
+            parser.error("日期无效，请使用 YYYY-MM-DD")
     state = read_state(args.state)
-    cutoff = args.since_date or state.get("last_imported_through_date", "")
-    records = read_jsonl(args.input)
-    if not args.full and cutoff:
-        records = [r for r in records if parse_record_date(r.get("time")) > cutoff]
+    cutoff = args.since_date or ""
+    records, keys = select_records(read_jsonl(args.input), state, args.full, cutoff)
 
     out_dir = Path(args.out_dir)
     analysis_dir = Path(args.analysis_dir)
+    if out_dir.exists() and any(out_dir.iterdir()):
+        parser.error("输出目录已有内容。为防止覆盖同月笔记，请指定新的输出目录。")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     copy_analysis_csvs(analysis_dir, out_dir)
@@ -319,11 +359,13 @@ def main():
     write_index(out_dir, records, len(buckets), cutoff or "无")
 
     dates = sorted({parse_record_date(r.get("time")) for r in records if parse_record_date(r.get("time"))})
-    new_state_date = dates[-1] if dates else state.get("last_imported_through_date", cutoff)
-    if args.update_state and args.state and dates:
+    new_state_date = max([state.get("last_imported_through_date") or ""] + dates)
+    if args.update_state and args.state and records:
+        state["schema_version"] = 2
+        state["record_keys"] = keys
         state["last_imported_through_date"] = new_state_date
         state["last_imported_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        state.setdefault("cutoff_policy", "exclusive_date; next run imports records dated after last_imported_through_date")
+        state["cutoff_policy"] = "v2_record_keys"
         state["last_outputs"] = state.get("last_outputs", {})
         state["last_outputs"]["obsidian_pack"] = str(out_dir.resolve())
         write_state(args.state, state)
